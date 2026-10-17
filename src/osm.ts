@@ -90,6 +90,33 @@ export async function searchPlaces(
   return results.map((r) => ({ ...toPlaceInfo(r, 'search'), isFood: FOOD_TYPES.has(r.type ?? '') }))
 }
 
+/**
+ * Coordinates for a street address ("13 P. Lò Đúc, Hai Bà Trưng, Hà Nội"). Uses Nominatim, and Photon
+ * (another free OpenStreetMap geocoder) if Nominatim is unreachable or finds nothing.
+ */
+export async function geocode(
+  address: string,
+  near: { lat: number; lng: number } | null,
+  signal?: AbortSignal,
+): Promise<{ lat: number; lng: number } | null> {
+  try {
+    const [r] = await nominatim<NominatimResult[]>('search', { q: address, limit: '1' }, signal)
+    if (r) return { lat: Number(r.lat), lng: Number(r.lon) }
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err
+  }
+  const params = new URLSearchParams({ q: address, limit: '1' })
+  if (near) {
+    params.set('lat', String(near.lat))
+    params.set('lon', String(near.lng))
+  }
+  const res = await fetch(`https://photon.komoot.io/api/?${params}`, { signal })
+  if (!res.ok) return null
+  const data = (await res.json()) as { features?: { geometry?: { coordinates?: [number, number] } }[] }
+  const c = data.features?.[0]?.geometry?.coordinates
+  return c ? { lat: c[1], lng: c[0] } : null
+}
+
 /** Full details (cuisine, address, hours) for an OSM object like "node/123". */
 export async function lookupPlace(osmId: string, signal?: AbortSignal): Promise<PlaceInfo | null> {
   const [type, id] = osmId.split('/')

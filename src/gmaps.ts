@@ -5,7 +5,8 @@ import { fold } from './text'
 
 export type GoogleLink =
   /** `googleId` is Google's own id for the place (e.g. "0x313…:0x8f…"), when the link has one. */
-  | { kind: 'full'; name?: string; lat?: number; lng?: number; googleId?: string; url: string }
+  /** Links shared from the Google Maps app often have no coordinates, just "Name, Address" (`address`). */
+  | { kind: 'full'; name?: string; address?: string; lat?: number; lng?: number; googleId?: string; url: string }
   /** Short share links can't be opened from the browser; `name` comes from the shared text, if any. */
   | { kind: 'short'; name?: string; url: string }
 
@@ -54,6 +55,7 @@ export function parseGoogleMapsLink(input: string): GoogleLink | null {
 
   const href = url.href
   let name: string | undefined
+  let address: string | undefined
   let lat: number | undefined
   let lng: number | undefined
 
@@ -76,7 +78,7 @@ export function parseGoogleMapsLink(input: string): GoogleLink | null {
     if (!v) continue
     const pair = v.match(COORD_PAIR)
     if (pair && !validCoords(lat, lng)) [lat, lng] = [num(pair[1]), num(pair[2])]
-    else if (!pair && !name) name = v.trim()
+    else if (!pair && !name) [name, address] = splitNameAddress(v)
   }
 
   // /maps/search/<text or lat,lng>/
@@ -95,7 +97,21 @@ export function parseGoogleMapsLink(input: string): GoogleLink | null {
   name ??= sharedName
   if (!validCoords(lat, lng)) [lat, lng] = [undefined, undefined]
   if (!name && lat === undefined) return null
-  return { kind: 'full', name, lat, lng, googleId: googlePlaceId(url), url: href }
+  return { kind: 'full', name, address, lat, lng, googleId: googlePlaceId(url), url: href }
+}
+
+/**
+ * "Phở Thìn, 13 Lò Đúc, Hà Nội" -> ["Phở Thìn", "13 Lò Đúc, Hà Nội"]. Only split when the rest looks like
+ * an address (has a number or several parts), so a name with a comma stays whole.
+ */
+export function splitNameAddress(text: string): [string, string | undefined] {
+  const t = text.replace(/\s+/g, ' ').trim()
+  const i = t.search(/\s*[,·]\s*/)
+  if (i <= 0) return [t, undefined]
+  const name = t.slice(0, i).trim()
+  const rest = t.slice(i).replace(/^\s*[,·]\s*/, '').trim()
+  const looksLikeAddress = /\d/.test(rest) || rest.split(',').length >= 2
+  return looksLikeAddress && rest ? [name, rest] : [t, undefined]
 }
 
 /** Google's id for the place: the "feature id" in /data=…!1s0x…:0x…, or an explicit place id parameter. */
@@ -137,8 +153,14 @@ type View = { west: number; south: number; east: number; north: number }
 const EXPANDER_URL = import.meta.env.VITE_LINK_EXPANDER_URL?.trim() || undefined
 export const canExpandShortLinks = Boolean(EXPANDER_URL)
 
-/** Returns the full google.com/maps URL behind a short link, or null if unavailable. */
-export async function expandShortLink(url: string, signal?: AbortSignal): Promise<string | null> {
+/**
+ * Returns the full google.com/maps URL behind a short link (plus the place's "Name · Address" title when
+ * the URL itself doesn't say where it is), or null if unavailable.
+ */
+export async function expandShortLink(
+  url: string,
+  signal?: AbortSignal,
+): Promise<{ url: string; title?: string } | null> {
   if (!EXPANDER_URL) return null
   try {
     const res = await fetch(EXPANDER_URL, {
@@ -148,8 +170,9 @@ export async function expandShortLink(url: string, signal?: AbortSignal): Promis
       signal,
     })
     if (!res.ok) return null
-    const data = (await res.json()) as { url?: unknown }
-    return typeof data.url === 'string' ? data.url : null
+    const data = (await res.json()) as { url?: unknown; title?: unknown }
+    if (typeof data.url !== 'string') return null
+    return { url: data.url, title: typeof data.title === 'string' ? data.title : undefined }
   } catch {
     return null
   }
@@ -159,10 +182,18 @@ export async function expandShortLink(url: string, signal?: AbortSignal): Promis
 export async function resolveGoogleLink(link: GoogleLink, signal?: AbortSignal): Promise<GoogleLink> {
   if (link.kind === 'full') return link
   const expanded = await expandShortLink(link.url, signal)
-  const parsed = expanded ? parseGoogleMapsLink(expanded) : null
+  let parsed = expanded ? parseGoogleMapsLink(expanded.url) : null
+  // A bare place-id URL (…?cid=…) says nothing itself; the expander's title names the place.
+  if (!parsed && expanded?.title) parsed = { kind: 'full', url: expanded.url }
   if (parsed?.kind !== 'full') return link
+  const [titleName, titleAddress] = expanded?.title ? splitNameAddress(expanded.title) : [undefined, undefined]
   // Keep the short link the user shared; it's what they'd expect to open later.
-  return { ...parsed, name: parsed.name ?? link.name, url: link.url }
+  return {
+    ...parsed,
+    name: parsed.name ?? titleName ?? link.name,
+    address: parsed.address ?? titleAddress,
+    url: link.url,
+  }
 }
 
 /** Name variants to try with OpenStreetMap: the full Google name, then its first words ("Phở Thìn Lò Đúc" -> "Phở Thìn"). */

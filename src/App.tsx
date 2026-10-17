@@ -11,7 +11,7 @@ import PlacesView from './components/PlacesView'
 import { BookmarkIcon, ImportIcon, LocateIcon, MapIcon } from './components/Icons'
 import { googlePlaceInfo, matchGooglePlace, resolveGoogleLink, type GoogleLink } from './gmaps'
 import { searchLoadedFood } from './mapFeatures'
-import { lookupPlace, reverseGeocode } from './osm'
+import { geocode, lookupPlace, reverseGeocode } from './osm'
 import {
   MINE,
   SUGGESTED_TAGS,
@@ -338,7 +338,27 @@ export default function App() {
       if (pasted.kind === 'short') setNotice('Opening Google Maps link…')
       const link = await resolveGoogleLink(pasted, ctrl.signal)
       if (ctrl.signal.aborted) return
-      const pin = link.kind === 'full' ? googlePlaceInfo(link) : null
+      let pin = link.kind === 'full' ? googlePlaceInfo(link) : null
+
+      // Links shared from the Google Maps app usually carry "Name, Address" but no coordinates:
+      // find the address, then look for the restaurant there.
+      if (!pin && link.kind === 'full' && link.address) {
+        setNotice(`Looking up “${link.name ?? link.address}”…`)
+        const center = mapRef.current?.getCenter()
+        const spot = await geocode(link.address, center ? { lat: center.lat, lng: center.lng } : null, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        if (spot) {
+          pin = {
+            name: link.name ?? '',
+            lat: spot.lat,
+            lng: spot.lng,
+            address: link.address,
+            source: 'google',
+            googleUrl: link.url,
+            googleId: link.googleId,
+          }
+        }
+      }
 
       if (pin) {
         // Show the pin straight away; upgrade to the OpenStreetMap place if we find it.
@@ -346,7 +366,8 @@ export default function App() {
         showCandidate(pin, true)
         flyTo(pin.lat, pin.lng)
         if (!pin.name) return
-        const match = await matchGooglePlace(pin.name, pin, view, ctrl.signal)
+        // The pin is already usable; finding the OpenStreetMap place (for hours etc.) is a bonus.
+        const match = await matchGooglePlace(pin.name, pin, view, ctrl.signal).catch(() => null)
         const sel = selectionRef.current
         const stillShowing = sel?.type === 'candidate' && sel.info.googleUrl === pin.googleUrl
         if (match && stillShowing && !ctrl.signal.aborted) {

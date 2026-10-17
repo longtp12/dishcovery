@@ -75,6 +75,28 @@ function isShortLink(u) {
 const isGoogleMaps = (u) =>
   u.protocol === 'https:' && GOOGLE_MAPS.test(u.hostname) && (u.hostname.startsWith('maps.') || u.pathname.startsWith('/maps'))
 
+/** The URL itself says where the place is (coordinates or a name to search for). */
+const saysWhere = (u) =>
+  /@-?\d+\.\d+,-?\d+\.\d+/.test(u.pathname) ||
+  /!3d-?\d/.test(u.href) ||
+  /\/maps\/(place|search)\/[^/@]/.test(u.pathname) ||
+  ['q', 'query', 'daddr', 'destination'].some((k) => u.searchParams.get(k))
+
+/**
+ * For a URL that only identifies the place (e.g. …/maps?cid=…), its "Name · Address" title, read from the
+ * link-preview version of the page Google serves to chat apps.
+ */
+async function placeTitle(u) {
+  const res = await fetch(u.href, {
+    headers: { 'User-Agent': 'facebookexternalhit/1.1', 'Accept-Language': 'vi,en;q=0.8' },
+  })
+  if (!res.ok) return undefined
+  const html = (await res.text()).slice(0, 400_000)
+  const title = html.match(/<meta[^>]+content="([^"]{1,200})"[^>]+property="og:title"/i)?.[1]
+  const clean = title?.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim()
+  return clean && clean !== 'Google Maps' ? clean : undefined
+}
+
 /** Follows redirects by hand so every hop stays on Google's short-link, consent or Maps hosts. */
 async function expand(start) {
   let current = start
@@ -126,7 +148,9 @@ export default {
 
     try {
       const url = await expand(input)
-      return url ? json({ url }, 200, cors) : json({ error: 'could_not_expand' }, 422, cors)
+      if (!url) return json({ error: 'could_not_expand' }, 422, cors)
+      const title = saysWhere(new URL(url)) ? undefined : await placeTitle(new URL(url)).catch(() => undefined)
+      return json(title ? { url, title } : { url }, 200, cors)
     } catch {
       return json({ error: 'upstream_failed' }, 502, cors)
     }
