@@ -15,6 +15,8 @@ interface Props {
   onFilter: (f: Filter) => void
   /** The list switcher, when signed in. */
   switcher?: ReactNode
+  /** More controls under the title (the food tours button). */
+  extra?: ReactNode
   onOpen: (id: string) => void
 }
 
@@ -29,7 +31,7 @@ const formatDate = (ts: number) =>
   new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** "My Places" tab: the places in the active list, as a searchable, sortable list. */
-export default function PlacesView({ title, places, shared, filter, onFilter, switcher, onOpen }: Props) {
+export default function PlacesView({ title, places, shared, filter, onFilter, switcher, extra, onOpen }: Props) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('recent')
   /** Selected tags: a place matches if it has ANY of them. */
@@ -75,6 +77,7 @@ export default function PlacesView({ title, places, shared, filter, onFilter, sw
           <h1 id="places-title">{title}</h1>
           {switcher}
         </div>
+        {extra}
         <div className="chips" role="group" aria-label="Show">
           {(['all', 'wishlist', 'visited'] as const).map((f) => (
             <button

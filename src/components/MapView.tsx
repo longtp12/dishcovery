@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
-import { MapContainer, Marker, useMap, useMapEvents } from 'react-leaflet'
+import { MapContainer, Marker, Polyline, useMap, useMapEvents } from 'react-leaflet'
 import L, { type LatLngTuple, type Map as LeafletMap } from 'leaflet'
 import type { Map as GLMap } from 'maplibre-gl'
 import { FOOD_LAYER_IDS } from '../mapStyle'
@@ -39,6 +39,47 @@ function pinIcon(kind: keyof typeof PIN_SVG, selected: boolean) {
     iconSize: [36, 44],
     iconAnchor: [18, 42],
   })
+}
+
+/** A food tour stop on the map: a numbered pin. */
+export interface TourPin {
+  placeId: string
+  lat: number
+  lng: number
+  n: number
+  status: 'pending' | 'done' | 'skipped'
+  /** The stop you're heading to. */
+  next: boolean
+}
+
+function tourIcon(pin: TourPin) {
+  const label = pin.status === 'done' ? '✓' : pin.status === 'skipped' ? '–' : String(pin.n)
+  return L.divIcon({
+    className: `tour-pin tour-${pin.status}${pin.next ? ' is-next' : ''}`,
+    html: `<span class="tour-pin-body">${label}</span>`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+  })
+}
+
+/** Shows every stop of a tour whenever `fitKey` changes (opening the planner or the tour). */
+function FitTour({ pins, fitKey }: { pins: TourPin[]; fitKey: string }) {
+  const map = useMap()
+  const pinsRef = useRef(pins)
+  pinsRef.current = pins
+  useEffect(() => {
+    const pts: LatLngTuple[] = pinsRef.current.map((p) => [p.lat, p.lng])
+    if (!pts.length) return
+    if (pts.length === 1) {
+      map.flyTo(pts[0], Math.max(map.getZoom(), 16), { duration: 0.8 })
+      return
+    }
+    // Leave room for the tour panel at the bottom of the screen.
+    const panel = Math.round(map.getSize().y * 0.6)
+    map.flyToBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 110], paddingBottomRight: [40, panel], maxZoom: 17, duration: 0.8 })
+    // Only when asked (fitKey), not on every check-in: the pins are read from a ref.
+  }, [map, fitKey])
+  return null
 }
 
 export interface FocusRequest {
@@ -142,6 +183,8 @@ interface Props {
   onBackgroundClick: () => void
   onMap: (map: LeafletMap) => void
   onGL?: (gl: GLMap | null) => void
+  /** A food tour being planned or run: numbered pins joined in order (the other pins are hidden). */
+  tour?: { pins: TourPin[]; fitKey: string; onSelect?: (placeId: string) => void } | null
 }
 
 export default function MapView({
@@ -161,6 +204,7 @@ export default function MapView({
   onBackgroundClick,
   onMap,
   onGL,
+  tour,
 }: Props) {
   const glRef = useRef<GLMap | null>(null)
   const onGLReady = useCallback((gl: GLMap | null) => {
@@ -218,6 +262,23 @@ export default function MapView({
           eventHandlers={{ click: () => onSelectCommunity(s.id) }}
         />
       ))}
+      {tour && tour.pins.length > 1 && (
+        <Polyline
+          positions={tour.pins.map((p) => [p.lat, p.lng] as LatLngTuple)}
+          pathOptions={{ className: 'tour-line', weight: 3, dashArray: '6 8', interactive: false }}
+        />
+      )}
+      {tour?.pins.map((p) => (
+        <Marker
+          key={`t-${p.placeId}`}
+          position={[p.lat, p.lng]}
+          icon={tourIcon(p)}
+          zIndexOffset={p.next ? 1500 : p.status === 'pending' ? 1200 : 1100}
+          interactive={Boolean(tour.onSelect)}
+          eventHandlers={tour.onSelect ? { click: () => tour.onSelect?.(p.placeId) } : undefined}
+        />
+      ))}
+      {tour && <FitTour pins={tour.pins} fitKey={tour.fitKey} />}
       {candidate && (
         <Marker position={[candidate.lat, candidate.lng]} icon={icons.new} zIndexOffset={2000} interactive={false} />
       )}

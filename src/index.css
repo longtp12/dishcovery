@@ -1949,3 +1949,461 @@ input:focus-visible {
   padding: 0 8px;
   font-size: 11.5px;
 }
+
+/* ---------- Food tours ---------- */
+.tours-chip {
+  justify-self: start;
+  width: auto;
+  margin: 0;
+}
+
+.tours-view {
+  z-index: 1004;
+}
+
+.tours-sub {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.tours-new,
+.tour-start {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+}
+
+.tours-new:disabled,
+.tour-start:disabled {
+  opacity: 0.45;
+}
+
+.tours-section h2 {
+  max-width: 640px;
+  margin: 18px auto 0;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: var(--weight-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.tours-section .places-list {
+  padding-bottom: 4px;
+}
+
+.tour-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-row-delete {
+  width: 40px;
+  height: 40px;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.place-badge.tour-badge-active {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.place-badge.tour-badge-planned {
+  background: var(--wishlist);
+}
+
+.place-badge.tour-badge-done {
+  background: var(--visited);
+}
+
+/* The planner and the tour card: a tall sheet over the map. */
+.tour-panel {
+  position: absolute;
+  z-index: 1001;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  max-width: 520px;
+  max-height: 58dvh;
+  margin: 0 auto;
+  padding: 6px 18px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow);
+  animation: sheet-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.tour-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tour-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: var(--border);
+  border-radius: calc(var(--radius) - 6px);
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.tour-modes {
+  margin-top: 12px;
+}
+
+.tour-modes .chip {
+  height: 32px;
+  box-shadow: none;
+}
+
+.tour-total {
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tour-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tour-stops {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tour-stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.tour-stop:last-child {
+  border-bottom: 0;
+}
+
+.tour-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--wishlist);
+  color: #111;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tour-stop.is-done .tour-num {
+  background: var(--visited);
+  color: #fff;
+}
+
+.tour-stop.is-skipped .tour-num,
+.tour-stop.is-removed .tour-num {
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  color: var(--muted);
+}
+
+.tour-stop.is-skipped .place-row-name,
+.tour-stop.is-removed .place-row-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.tour-stop.is-next .tour-num {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.tour-stop-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+
+.tour-stop-tools .icon-btn {
+  width: 34px;
+  height: 34px;
+  box-shadow: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.tour-stop-tools .icon-btn:disabled {
+  opacity: 0.3;
+}
+
+.tour-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.tour-tools .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tour-picker {
+  max-width: 460px;
+}
+
+.picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 46dvh;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.picker-row input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.picker-row.is-visited .place-row-name {
+  color: var(--muted);
+}
+
+/* Tour mode */
+.tour-bar {
+  position: absolute;
+  z-index: 1001;
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: 12px;
+  right: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 16px;
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.tour-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.tour-bar-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tour-bar-progress {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tour-bar .icon-btn {
+  width: 40px;
+  height: 40px;
+  box-shadow: none;
+}
+
+.tour-kicker {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: var(--weight-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.tour-next-name {
+  display: block;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 21px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.tour-next-meta {
+  display: block;
+  margin: 2px 0 0;
+  white-space: normal;
+}
+
+.tour-hours {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tour-directions {
+  margin-top: 12px;
+  text-decoration: none;
+  color: var(--accent);
+}
+
+.tour-resume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
+  font-size: 14px;
+  text-align: left;
+}
+
+.tour-resume > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tour-resume-go {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  font-weight: var(--weight-strong);
+}
+
+.toast.tour-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toast.tour-undo button {
+  flex: none;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.tour-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.tour-stats div {
+  padding: 10px 12px;
+  border-radius: calc(var(--radius) - 4px);
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+}
+
+.tour-stats dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tour-stats dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Numbered pins and the dashed line between them. */
+.tour-pin-body {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--wishlist);
+  color: #111;
+  border: 2.5px solid var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-size: 14px;
+  font-weight: 800;
+  font-family: var(--font);
+}
+
+.tour-done .tour-pin-body {
+  background: var(--visited);
+  color: #fff;
+}
+
+.tour-skipped .tour-pin-body {
+  background: color-mix(in srgb, var(--ink) 25%, var(--surface));
+  color: var(--surface);
+}
+
+.tour-pin.is-next .tour-pin-body {
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: scale(1.18);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow-sm);
+}
+
+.tour-line {
+  stroke: var(--accent);
+  stroke-opacity: 0.85;
+}
+
+.tour-stop .place-row-meta {
+  white-space: normal;
+}
+
+.tour-picker .modal-actions .account-btn:first-child,
+.tour-summary .modal-actions .account-btn:first-child {
+  margin-left: 0;
+}

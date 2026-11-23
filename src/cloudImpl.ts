@@ -16,6 +16,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  FieldPath,
   getDocs,
   initializeFirestore,
   onSnapshot,
@@ -30,6 +31,7 @@ import {
 } from 'firebase/firestore'
 import { firebaseConfig, useEmulators, type Cloud, type Prefs } from './cloud'
 import type { Place, PlaceList, Scope, SharedPlace } from './places'
+import type { Tour, TourStop } from './tour'
 
 /** Fields we store; anything else on the object is dropped (keeps the security rules simple). */
 const INFO_FIELDS = [
@@ -53,6 +55,35 @@ function pick<T extends object>(obj: T, fields: readonly (keyof T)[]) {
 }
 
 const toDoc = (scope: Scope, place: Place) => pick(place, scope === 'mine' ? PLACE_FIELDS : LIST_PLACE_FIELDS)
+/**
+ * Tours are stored with their stops as a map keyed by place id (`i` = position), so one stop can be
+ * updated on its own: two people checking in at the same time don't overwrite each other.
+ */
+const TOUR_FIELDS = ['name', 'status', 'mode', 'start', 'createdAt', 'createdBy', 'createdByName', 'startedAt', 'endedAt'] as const
+function stopDoc(s: TourStop, i: number) {
+  const out = pick({ ...s, i }, ['i', 'status', 'doneAt', 'doneBy', 'doneByName'])
+  delete out.updatedAt
+  return out
+}
+function tourToDoc(t: Tour) {
+  const out = pick(t, TOUR_FIELDS)
+  out.stops = Object.fromEntries(t.stops.map((s, i) => [s.placeId, stopDoc(s, i)]))
+  return out
+}
+function tourFromDoc(id: string, d: Record<string, unknown>): Tour {
+  const raw = (d.stops ?? {}) as Record<string, TourStop & { i: number }>
+  const stops: TourStop[] = Object.entries(raw)
+    .sort(([, a], [, b]) => a.i - b.i)
+    .map(([placeId, s]) => ({
+      placeId,
+      status: s.status,
+      ...(s.doneAt ? { doneAt: s.doneAt } : {}),
+      ...(s.doneBy ? { doneBy: s.doneBy } : {}),
+      ...(s.doneByName ? { doneByName: s.doneByName } : {}),
+    }))
+  return { ...(d as unknown as Tour), id, stops }
+}
+
 const LIST_FIELDS = ['name', 'ownerUid', 'ownerName', 'memberEmails', 'memberUids', 'membersCanInvite', 'createdAt'] as const
 
 export function createCloud(): Cloud {
@@ -73,6 +104,8 @@ export function createCloud(): Cloud {
     scope === 'mine' ? collection(db, 'users', uid, 'places') : collection(db, 'lists', scope, 'places')
   const sharedCol = collection(db, 'sharedPlaces')
   const listsCol = collection(db, 'lists')
+  const toursCol = (uid: string, scope: Scope = 'mine') =>
+    scope === 'mine' ? collection(db, 'users', uid, 'tours') : collection(db, 'lists', scope, 'tours')
   const toList = (snap: QuerySnapshot) => snap.docs.map((d) => ({ ...(d.data() as Omit<PlaceList, 'id'>), id: d.id }))
 
   return {
@@ -214,8 +247,8 @@ export function createCloud(): Cloud {
       }),
 
     async deleteList(id) {
-      const places = await getDocs(placesCol('', id))
-      const docs = places.docs.map((d) => d.ref)
+      const [places, tours] = await Promise.all([getDocs(placesCol('', id)), getDocs(toursCol('', id))])
+      const docs = [...places.docs, ...tours.docs].map((d) => d.ref)
       // The list itself goes last, in the final batch, so members keep access until its places are gone.
       for (let i = 0; i < docs.length || i === 0; i += 400) {
         const batch = writeBatch(db)
@@ -223,6 +256,39 @@ export function createCloud(): Cloud {
         if (i + 400 >= docs.length) batch.delete(doc(listsCol, id))
         await batch.commit()
       }
+    },
+
+    watchTours(uid, scope, cb, onError) {
+      return onSnapshot(
+        toursCol(uid, scope),
+        (snap) => cb(snap.docs.map((d) => tourFromDoc(d.id, d.data())).sort((a, b) => b.createdAt - a.createdAt)),
+        onError,
+      )
+    },
+
+    putTour: (uid, scope, tour) => setDoc(doc(toursCol(uid, scope), tour.id), tourToDoc(tour)),
+
+    patchStop(uid, scope, tourId, stop, tourPatch) {
+      const ref = doc(toursCol(uid, scope), tourId)
+      const extra: unknown[] = []
+      for (const [k, v] of Object.entries(tourPatch ?? {})) extra.push(k, v ?? deleteField())
+      // The stop's position (`i`) is kept: only its own fields change.
+      const fields: unknown[] = [new FieldPath('stops', stop.placeId, 'status'), stop.status]
+      for (const k of ['doneAt', 'doneBy', 'doneByName'] as const)
+        fields.push(new FieldPath('stops', stop.placeId, k), stop[k] ?? deleteField())
+      const [first, value, ...rest] = fields
+      return updateDoc(ref, first as FieldPath, value, ...rest, 'updatedAt', Date.now(), ...extra)
+    },
+
+    deleteTour: (uid, scope, id) => deleteDoc(doc(toursCol(uid, scope), id)),
+
+    async migrateTours(uid, local) {
+      if (!local.length) return
+      const existing = await getDocs(toursCol(uid))
+      const ids = new Set(existing.docs.map((d) => d.id))
+      const batch = writeBatch(db)
+      for (const t of local.filter((t) => !ids.has(t.id)).slice(0, 400)) batch.set(doc(toursCol(uid), t.id), tourToDoc(t))
+      await batch.commit()
     },
   }
 }

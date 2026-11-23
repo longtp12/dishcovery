@@ -1,4 +1,5 @@
 import type { MemberReview, Place, PlaceList, Scope, SharedPlace } from './places'
+import type { Tour, TourStop } from './tour'
 
 /**
  * Optional cloud sync (Firebase Auth + Firestore, free Spark plan).
@@ -62,8 +63,17 @@ export interface Cloud {
   inviteToList(id: string, emails: string[]): Promise<void>
   joinList(id: string, uid: string): Promise<void>
   leaveList(id: string, uid: string, email: string): Promise<void>
-  /** Deletes the list and all its places (owner only). */
+  /** Deletes the list and all its places and tours (owner only). */
   deleteList(id: string): Promise<void>
+
+  /** Food tours in a scope: users/{uid}/tours or lists/{id}/tours. */
+  watchTours(uid: string, scope: Scope, cb: (tours: Tour[]) => void, onError: (err: Error) => void): () => void
+  putTour(uid: string, scope: Scope, tour: Tour): Promise<void>
+  /** Changes one stop only, so two people checking in at once don't overwrite each other. */
+  patchStop(uid: string, scope: Scope, tourId: string, stop: TourStop, tourPatch?: Partial<Pick<Tour, 'status' | 'endedAt'>>): Promise<void>
+  deleteTour(uid: string, scope: Scope, id: string): Promise<void>
+  /** Copies this browser's tours into the account. */
+  migrateTours(uid: string, local: Tour[]): Promise<void>
 }
 
 /** Settings that follow a signed-in user across devices. */

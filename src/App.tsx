@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LatLngTuple, Map as LeafletMap } from 'leaflet'
 import type { Map as GLMap } from 'maplibre-gl'
-import MapView, { type FocusRequest } from './components/MapView'
+import MapView, { type FocusRequest, type TourPin } from './components/MapView'
 import PlaceSheet from './components/PlaceSheet'
 import SearchBox from './components/SearchBox'
 import AppMenu from './components/AppMenu'
 import ListManager from './components/ListManager'
 import ListSwitcher from './components/ListSwitcher'
 import PlacesView from './components/PlacesView'
-import { BookmarkIcon, ImportIcon, LocateIcon, MapIcon } from './components/Icons'
+import ToursView from './components/ToursView'
+import TourPlanner from './components/TourPlanner'
+import TourRunner from './components/TourRunner'
+import TourSummary from './components/TourSummary'
+import { BookmarkIcon, ImportIcon, LocateIcon, MapIcon, RouteIcon } from './components/Icons'
 import { googlePlaceInfo, matchGooglePlace, resolveGoogleLink, type GoogleLink } from './gmaps'
 import { searchLoadedFood } from './mapFeatures'
 import { geocode, lookupPlace, reverseGeocode } from './osm'
 import {
   MINE,
   SUGGESTED_TAGS,
+  displayName,
+  newId,
   infoOf,
   normalizeTag,
   isSharedCopy,
@@ -27,6 +33,7 @@ import {
   type SharedPlace,
 } from './places'
 import { THEMES, isThemeId, loadTheme, saveTheme, type ThemeId } from './themes'
+import { defaultTourName, nextStop, optimizeStops, type Tour, type TourStop } from './tour'
 
 type Filter = 'all' | 'wishlist' | 'visited'
 
@@ -91,6 +98,10 @@ export default function App() {
     community,
     renameShared,
     removeShared,
+    toursIn,
+    putTour,
+    patchStop,
+    deleteTour,
     cloud,
     message,
     clearMessage,
@@ -459,33 +470,176 @@ export default function App() {
 
   const managedList = managing && managing !== 'new' ? lists.find((l) => l.id === managing) : undefined
 
+  // ---------- Food tours (each belongs to the list on screen) ----------
+  const [toursOpen, setToursOpen] = useState(false)
+  /** The tour being planned (not saved until Save or Start). */
+  const [plan, setPlan] = useState<Tour | null>(null)
+  /** The tour shown in tour mode on the map. */
+  const [runningId, setRunningId] = useState<string | null>(null)
+  const [summaryId, setSummaryId] = useState<string | null>(null)
+  const [tourUndo, setTourUndo] = useState<{ text: string; onUndo: () => void } | null>(null)
+  const tours = toursIn(scope)
+  const placeIds = useMemo(() => new Set(places.map((p) => p.id)), [places])
+  const exists = useCallback((id: string) => placeIds.has(id), [placeIds])
+  const running = runningId ? tours.find((t) => t.id === runningId) : undefined
+  const activeTour = tours.find((t) => t.status === 'active')
+  const summaryTour = summaryId ? tours.find((t) => t.id === summaryId) : undefined
+  const here = position ? { lat: position[0], lng: position[1] } : null
+  const tourOnMap = view === 'map' ? (plan ?? running ?? null) : null
+  // Undo runs a few seconds later: it needs the newest places (a rating added meanwhile must stay).
+  const latest = useRef({ save, places })
+  latest.current = { save, places }
+
+  // Tours belong to a list: switching lists leaves tour mode.
+  useEffect(() => {
+    setPlan(null)
+    setRunningId(null)
+    setSummaryId(null)
+    setToursOpen(false)
+  }, [scope])
+
+  useEffect(() => {
+    if (!tourUndo) return
+    const t = setTimeout(() => setTourUndo(null), 5000)
+    return () => clearTimeout(t)
+  }, [tourUndo])
+
+  const me = cloud.user ? { doneBy: cloud.user.uid, doneByName: displayName(cloud.user) } : {}
+
+  const newTour = (ids: string[] = []): Tour => ({
+    id: newId(),
+    name: defaultTourName(),
+    status: 'planned',
+    mode: 'motorbike',
+    stops: ids.map((placeId) => ({ placeId, status: 'pending' })),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...(cloud.user && scope !== MINE ? { createdBy: cloud.user.uid, createdByName: displayName(cloud.user) } : {}),
+  })
+
+  const openPlanner = (t: Tour) => {
+    closeSheet()
+    setToursOpen(false)
+    setSummaryId(null)
+    setRunningId(null)
+    setView('map')
+    setPlan(t)
+  }
+
+  const showTour = (id: string) => {
+    closeSheet()
+    setToursOpen(false)
+    setPlan(null)
+    setView('map')
+    setRunningId(id)
+  }
+
+  const startTour = (t: Tour) => {
+    const other = tours.find((x) => x.status === 'active' && x.id !== t.id)
+    if (other) {
+      if (!confirm(`“${other.name}” is still in progress. End it and start “${t.name}”?`)) return
+      putTour(scope, { ...other, status: 'done', endedAt: Date.now() })
+    }
+    putTour(scope, { ...t, status: 'active', startedAt: Date.now(), ...(here ? { start: here } : {}) })
+    showTour(t.id)
+  }
+
+  const openTour = (t: Tour) => {
+    if (t.status === 'planned') openPlanner(t)
+    else if (t.status === 'active') showTour(t.id)
+    else setSummaryId(t.id)
+  }
+
+  /** Finishing the last stop that's left ends the tour. */
+  const endIfLast = (t: Tour, placeId: string) =>
+    t.stops.some((s) => s.placeId !== placeId && s.status === 'pending' && exists(s.placeId))
+      ? undefined
+      : { status: 'done' as const, endedAt: Date.now() }
+
+  const reopen = (t: Tour, placeId: string, ended: boolean) =>
+    patchStop(scope, t, { placeId, status: 'pending' }, ended ? { status: 'active', endedAt: undefined } : undefined)
+
+  const checkIn = (t: Tour, stop: TourStop) => {
+    const place = places.find((p) => p.id === stop.placeId)
+    if (!place) return
+    const end = endIfLast(t, stop.placeId)
+    patchStop(scope, t, { ...stop, status: 'done', doneAt: Date.now(), ...me }, end)
+    const wasWishlist = place.status === 'wishlist'
+    if (wasWishlist) save(scope, infoOf(place), 'visited', place.id)
+    const s = scope
+    setTourUndo({
+      text: `Ate at ${place.name}`,
+      onUndo: () => {
+        reopen(t, stop.placeId, Boolean(end))
+        const now = latest.current.places.find((p) => p.id === place.id)
+        if (wasWishlist && now) latest.current.save(s, infoOf(now), 'wishlist', now.id)
+        setTourUndo(null)
+      },
+    })
+    // Rate it while it's fresh: the place card has the stars.
+    setSelection({ type: 'saved', id: place.id })
+  }
+
+  const skipStop = (t: Tour, stop: TourStop) => {
+    const name = places.find((p) => p.id === stop.placeId)?.name ?? 'that place'
+    const end = endIfLast(t, stop.placeId)
+    patchStop(scope, t, { ...stop, status: 'skipped', doneAt: Date.now(), ...me }, end)
+    setTourUndo({
+      text: `Skipped ${name}`,
+      onUndo: () => {
+        reopen(t, stop.placeId, Boolean(end))
+        setTourUndo(null)
+      },
+    })
+  }
+
+  const tourPins: TourPin[] = (() => {
+    if (!tourOnMap) return []
+    const byId = new Map(places.map((p) => [p.id, p]))
+    const next = tourOnMap === running ? nextStop(running, exists) : undefined
+    return tourOnMap.stops
+      .filter((s) => byId.has(s.placeId))
+      .map((s, i) => {
+        const p = byId.get(s.placeId)!
+        return { placeId: s.placeId, lat: p.lat, lng: p.lng, n: i + 1, status: plan ? 'pending' : s.status, next: s === next }
+      })
+  })()
+  const tourMap = tourOnMap
+    ? {
+        pins: tourPins,
+        fitKey: `${tourOnMap.id}:${plan ? `plan:${tourPins.length}` : 'run'}`,
+        onSelect: plan ? undefined : (id: string) => setSelection({ type: 'saved', id }),
+      }
+    : null
+
   return (
     <div className="app">
       <main className="map-area">
         <div className="map-layer" inert={view !== 'map'}>
           <MapView
             theme={theme}
-            showFood={filter === 'all'}
+            showFood={filter === 'all' && !tourMap}
             position={position}
-            places={visiblePlaces}
+            places={tourMap ? [] : visiblePlaces}
             selectedId={selectedPlace?.id ?? null}
             candidate={candidate}
-            community={visibleCommunity}
+            community={tourMap ? [] : visibleCommunity}
             selectedCommunityId={selectedShared?.id ?? null}
             focus={focus}
             onSelectPlace={(id) => setSelection({ type: 'saved', id })}
             onSelectCommunity={(id) => setSelection({ type: 'community', id })}
-            onPickFeature={(info) => showCandidate(info)}
+            onPickFeature={(info) => !tourMap && showCandidate(info)}
             onLongPress={(lat, lng) => {
-              showCandidate({ name: '', lat, lng, source: 'custom' }, true)
+              if (!tourMap) showCandidate({ name: '', lat, lng, source: 'custom' }, true)
             }}
             onBackgroundClick={closeSheet}
             onMap={onMap}
             onGL={onGL}
+            tour={tourMap}
           />
         </div>
 
-        {view === 'map' && (
+        {view === 'map' && !tourMap && (
           <>
 
             <div className="top-overlay">
@@ -527,6 +681,15 @@ export default function App() {
                   ))}
                 </div>
               </div>
+              {activeTour && (
+                <button className="tour-resume" onClick={() => showTour(activeTour.id)}>
+                  <RouteIcon size={16} />
+                  <span>
+                    Tour in progress: <strong>{activeTour.name}</strong>
+                  </span>
+                  <span className="tour-resume-go">Resume</span>
+                </button>
+              )}
             </div>
 
             {!sheetPlace && (
@@ -547,6 +710,55 @@ export default function App() {
               </div>
             )}
           </>
+        )}
+
+        {plan && view === 'map' && (
+          <TourPlanner
+            draft={plan}
+            places={places}
+            position={here}
+            onChange={setPlan}
+            onSave={(t) => {
+              putTour(scope, t)
+              setPlan(null)
+              setView('list')
+              setToursOpen(true)
+              setNotice(`Saved “${t.name}”`)
+            }}
+            onStart={startTour}
+            onClose={() => {
+              setPlan(null)
+              setView('list')
+              setToursOpen(true)
+            }}
+          />
+        )}
+
+        {running && !plan && view === 'map' && !sheetPlace && (
+          <TourRunner
+            tour={running}
+            places={places}
+            position={here}
+            onCheckIn={(stop) => checkIn(running, stop)}
+            onSkip={(stop) => skipStop(running, stop)}
+            onOptimize={() =>
+              putTour(scope, {
+                ...running,
+                stops: optimizeStops(running.stops, (id) => places.find((p) => p.id === id), here ?? undefined),
+              })
+            }
+            onOpenPlace={(id) => {
+              setSelection({ type: 'saved', id })
+              const p = places.find((x) => x.id === id)
+              if (p) flyTo(p.lat, p.lng)
+            }}
+            onEnd={() => {
+              putTour(scope, { ...running, status: 'done', endedAt: Date.now() })
+              setSummaryId(running.id)
+            }}
+            onSummary={() => setSummaryId(running.id)}
+            onExit={() => setRunningId(null)}
+          />
         )}
 
         {sheetPlace && (
@@ -586,6 +798,45 @@ export default function App() {
             onFilter={setFilter}
             switcher={switcher}
             onOpen={openFromList}
+            extra={
+              (scope === MINE || cloud.user) && (
+                <button className="chip tours-chip" onClick={() => setToursOpen(true)}>
+                  <RouteIcon size={16} />
+                  Food tours
+                  {activeTour ? <span className="chip-count">1 in progress</span> : tours.length > 0 && <span className="chip-count">{tours.length}</span>}
+                </button>
+              )
+            }
+          />
+        )}
+
+        {toursOpen && view === 'list' && (
+          <ToursView
+            title={listLabel(scope)}
+            tours={tours}
+            exists={exists}
+            canPlan={places.length > 0}
+            onNew={() => openPlanner(newTour())}
+            onOpen={openTour}
+            onDelete={(t) => {
+              deleteTour(scope, t.id)
+              if (runningId === t.id) setRunningId(null)
+            }}
+            onClose={() => setToursOpen(false)}
+          />
+        )}
+
+        {summaryTour && (
+          <TourSummary
+            tour={summaryTour}
+            places={places}
+            uid={cloud.user?.uid}
+            shared={scope !== MINE}
+            onPlanAgain={(ids) => {
+              setSummaryId(null)
+              openPlanner(newTour(ids))
+            }}
+            onClose={() => setSummaryId(null)}
           />
         )}
 
@@ -614,8 +865,15 @@ export default function App() {
           />
         )}
 
-        {notice && (
-          <div className={`toast${sheetPlace ? ' above-sheet' : ''}`} role="status">
+        {tourUndo && view === 'map' && (
+          <div className="toast tour-undo above-sheet" role="status">
+            <span>{tourUndo.text}</span>
+            <button onClick={tourUndo.onUndo}>Undo</button>
+          </div>
+        )}
+
+        {notice && !tourUndo && (
+          <div className={`toast${sheetPlace || tourMap ? ' above-sheet' : ''}`} role="status">
             {notice}
           </div>
         )}

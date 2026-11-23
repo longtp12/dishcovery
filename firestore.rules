@@ -7,6 +7,8 @@ rules_version = '2';
 //   rename, change members or delete; if the owner sets membersCanInvite, members may add people too. lists/{listId}/places/{placeId}: any member can read and write;
 //   each member's rating/review lives in its `reviews` map and only they can change their entry.
 // Ratings/reviews on users/{uid}/places are private like the rest of your own places.
+// users/{uid}/tours/{tourId} and lists/{listId}/tours/{tourId}: food tours through a list's places,
+//   private to you or shared with the list's members (any member can plan, run and check in).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -109,6 +111,27 @@ service cloud.firestore {
         && optString(d, 'visitedByName', 100);
     }
 
+    // A food tour. `stops` maps a place id to {i (position), status, doneAt?, doneBy?, doneByName?}.
+    function validTour(d) {
+      return d.keys().hasOnly([
+          'name', 'status', 'mode', 'stops', 'start', 'createdAt', 'createdBy', 'createdByName',
+          'startedAt', 'endedAt', 'updatedAt'
+        ])
+        && d.keys().hasAll(['name', 'status', 'mode', 'stops', 'createdAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.status in ['planned', 'active', 'done']
+        && d.mode in ['motorbike', 'walking', 'driving']
+        && d.stops is map && d.stops.size() <= 500
+        && d.createdAt is number
+        && (!('start' in d) || (d.start is map && d.start.keys().hasOnly(['lat', 'lng'])
+          && d.start.lat is number && d.start.lng is number))
+        && optString(d, 'createdBy', 128)
+        && optString(d, 'createdByName', 100)
+        && (!('startedAt' in d) || d.startedAt is number)
+        && (!('endedAt' in d) || d.endedAt is number)
+        && (!('updatedAt' in d) || d.updatedAt is number);
+    }
+
     function validList(d) {
       return d.keys().hasOnly([
           'name', 'ownerUid', 'ownerName', 'memberEmails', 'memberUids', 'membersCanInvite', 'createdAt', 'updatedAt'
@@ -148,6 +171,11 @@ service cloud.firestore {
     match /users/{uid}/places/{placeId} {
       allow read, delete: if isOwner(uid);
       allow create, update: if isOwner(uid) && placeId.size() <= 64 && validPlace(request.resource.data);
+    }
+
+    match /users/{uid}/tours/{tourId} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && tourId.size() <= 64 && validTour(request.resource.data);
     }
 
     match /sharedPlaces/{id} {
@@ -223,6 +251,13 @@ service cloud.firestore {
             || request.resource.data.visitedBy == resource.data.get('visitedBy', null)
             || request.resource.data.visitedBy == request.auth.uid)
           && reviewsOk(request.resource.data, resource.data);
+      }
+
+      match /tours/{tourId} {
+        allow read, delete: if isMember(get(/databases/$(database)/documents/lists/$(listId)).data);
+        allow create, update: if isMember(get(/databases/$(database)/documents/lists/$(listId)).data)
+          && tourId.size() <= 64
+          && validTour(request.resource.data);
       }
     }
 

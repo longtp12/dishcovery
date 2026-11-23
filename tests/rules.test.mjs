@@ -335,3 +335,43 @@ describe('member invites', () => {
     await assertFails(updateDoc(doc(user('mallory'), 'lists/l1'), { memberEmails: arrayUnion('mallory@example.com') }))
   })
 })
+
+const tour = (extra = {}) => ({
+  name: 'Tour 23/11',
+  status: 'planned',
+  mode: 'motorbike',
+  stops: { p1: { i: 0, status: 'pending' }, p2: { i: 1, status: 'pending' } },
+  createdAt: 1,
+  ...extra,
+})
+
+describe('food tours', () => {
+  test('your own tours are private to you', async () => {
+    await assertSucceeds(setDoc(doc(user('alice'), 'users/alice/tours/t1'), tour({ start: { lat: 21, lng: 105 } })))
+    await assertSucceeds(getDoc(doc(user('alice'), 'users/alice/tours/t1')))
+    await assertFails(getDoc(doc(user('bob'), 'users/alice/tours/t1')))
+    await assertFails(setDoc(doc(user('bob'), 'users/alice/tours/t2'), tour()))
+    await assertSucceeds(deleteDoc(doc(user('alice'), 'users/alice/tours/t1')))
+  })
+
+  test('rejects bad tours', async () => {
+    const db = user('alice')
+    await assertFails(setDoc(doc(db, 'users/alice/tours/t1'), tour({ status: 'paused' })))
+    await assertFails(setDoc(doc(db, 'users/alice/tours/t1'), tour({ mode: 'plane' })))
+    await assertFails(setDoc(doc(db, 'users/alice/tours/t1'), tour({ name: '' })))
+    await assertFails(setDoc(doc(db, 'users/alice/tours/t1'), tour({ extra: true })))
+    await assertFails(setDoc(doc(db, 'users/alice/tours/t1'), tour({ stops: ['p1'] })))
+  })
+
+  test('list members share a list’s tours and can check in', async () => {
+    await seed('lists/l1', list('alice', ['bob@example.com']))
+    await assertSucceeds(setDoc(doc(user('alice'), 'lists/l1/tours/t1'), tour({ status: 'active', startedAt: 2 })))
+    await assertSucceeds(getDoc(doc(user('bob'), 'lists/l1/tours/t1')))
+    await assertSucceeds(
+      updateDoc(doc(user('bob'), 'lists/l1/tours/t1'), 'stops.p1.status', 'done', 'stops.p1.doneBy', 'bob', 'updatedAt', 3),
+    )
+    await assertFails(getDoc(doc(user('mallory'), 'lists/l1/tours/t1')))
+    await assertFails(setDoc(doc(user('mallory'), 'lists/l1/tours/t2'), tour()))
+    await assertSucceeds(deleteDoc(doc(user('bob'), 'lists/l1/tours/t1')))
+  })
+})

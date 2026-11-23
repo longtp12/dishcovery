@@ -121,3 +121,30 @@ export const EditIcon = ({ size = 18 }: IconProps) => (
     <path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4" />
   </svg>
 )
+
+export const RouteIcon = ({ size = 18 }: IconProps) => (
+  <svg {...base(size)}>
+    <circle cx="6" cy="19" r="2.5" />
+    <circle cx="18" cy="5" r="2.5" />
+    <path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5" />
+  </svg>
+)
+
+export const UpIcon = ({ size = 18 }: IconProps) => (
+  <svg {...base(size)}>
+    <path d="m6 15 6-6 6 6" />
+  </svg>
+)
+
+export const DownIcon = ({ size = 18 }: IconProps) => (
+  <svg {...base(size)}>
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+)
+
+export const SkipIcon = ({ size = 18 }: IconProps) => (
+  <svg {...base(size)}>
+    <path d="M5 5l9 7-9 7z" />
+    <path d="M19 5v14" />
+  </svg>
+)

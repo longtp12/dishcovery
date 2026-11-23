@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cloudConfigured, getCloud, type Cloud, type CloudUser, type Prefs } from './cloud'
 import { metresBetween } from './gmaps'
 import { fold } from './text'
+import { useTours } from './tours'
 
 export type PlaceStatus = 'wishlist' | 'visited'
 export type PlaceSource = 'map' | 'search' | 'custom' | 'google'
@@ -168,7 +169,7 @@ function write(places: Place[], key = STORAGE_KEY) {
   }
 }
 
-const newId = () =>
+export const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -397,6 +398,8 @@ export function usePlaces() {
   }, [listIds, user])
 
   const minePlaces = useMemo(() => (user ? (cloudPlaces ?? []) : localPlaces), [user, cloudPlaces, localPlaces])
+  const tours = useTours(cloudRef, user, listIds, setMessage)
+
   const placesIn = useCallback(
     (s: Scope): Place[] => (s === MINE ? minePlaces : (listPlaces[s] ?? [])),
     [minePlaces, listPlaces],
@@ -620,6 +623,7 @@ export function usePlaces() {
     savePrefs,
     community,
     renameShared,
+    ...tours,
     removeShared,
     cloud: { enabled: cloudConfigured, ready: authReady, user, syncState, signIn, signOut },
     message,
